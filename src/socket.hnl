@@ -5,15 +5,29 @@ from "./ipv4.hnl" import parse_int
 from "./ipv4.hnl" import format_int
 from "./ipv4.hnl" import int_of
 from "./ipv4.hnl" import parse
+from "obj" import * as obj
 
-export socket_parse := (s) ~> do {
+lookup: (Value * Value) ~> Value := (entries, k) ~> while { xs: entries, found: false, val: null } {
+  [xs, found, val] ~> match xs {
+    []: { out: if found { val } else { error.raise("lookup: missing field") } },
+    [e, ...t]: { state: { xs: t,
+                          found: if e[0] == k { true } else { found },
+                          val: if e[0] == k { e[1] } else { val } } }
+  }
+}
+
+export socket_parse: String ~> Value := (s) ~> do {
   i := str.rfind(s, ":")
-  if i < 0 { throw "ip.socket.parse: expected ip:port" } else { do {} }
+  if i < 0 { error.raise("ip.socket.parse: expected ip:port") } else { do {} }
   ip_s := str.slice(s, 0, i)
   port := dec_int(str.slice(s, i + 1, str.length(s)))
-  if port < 0 || port > 65535 { throw "ip.socket.parse: invalid port" } else { do {} }
+  if port < 0 || port > 65535 { error.raise("ip.socket.parse: invalid port") } else { do {} }
   { ip: parse(ip_s), port: port }
 }
-export socket_format := (v) ~> do {
-  if typeof.is(v, typeof.str()) { v } else { format_int(int_of(v.ip.address)) + ":" + int_dec(v.port) }
+export socket_format: Value ~> String := (v) ~> do {
+  if typeof.is(v, typeof.str()) { v } else {
+    if typeof.is(v, typeof.object()) { do {
+      format_int(int_of(lookup(obj.entries(lookup(obj.entries(v), "ip")), "address"))) + ":" + int_dec(lookup(obj.entries(v), "port"))
+    } } else { error.raise("ip.socket.format: expected string or socket record") }
+  }
 }

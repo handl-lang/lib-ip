@@ -1,8 +1,18 @@
 --- `ip.*` — pure-Handl IPv4 ops; the u32 int is the internal rep.
 from "./internal/num.hnl" import dec_int
+from "obj" import * as obj
 from "./internal/num.hnl" import int_dec
 
-export parse_int := (s) ~> do {
+lookup: (Value * Value) ~> Value := (entries, k) ~> while { xs: entries, found: false, val: null } {
+  [xs, found, val] ~> match xs {
+    []: { out: if found { val } else { error.raise("lookup: missing field") } },
+    [e, ...t]: { state: { xs: t,
+                          found: if e[0] == k { true } else { found },
+                          val: if e[0] == k { e[1] } else { val } } }
+  }
+}
+
+export parse_int: String ~> Value := (s) ~> do {
   parts := str.split(s, ".")
   a := -1
   b := 0
@@ -20,44 +30,63 @@ export parse_int := (s) ~> do {
     i := i + 1
   } }
   if ok && i == 4 { do {
-    math.bit_or(math.bit_or(math.shl(a, 24), math.shl(b, 16)), math.bit_or(math.shl(c, 8), d))
-  } } else { throw "ip.parse: invalid IPv4" }
+    w24 := math.shl(a, 24)
+    w16 := math.shl(b, 16)
+    w8 := math.shl(c, 8)
+    hi := math.bit_or(w24, w16)
+    lo := math.bit_or(w8, d)
+    math.bit_or(hi, lo)
+  } } else { error.raise("ip.parse: invalid IPv4") }
 }
 
-export format_int := (v) ~> do {
-  int_dec(math.shr(v, 24)) + "." + int_dec(math.bit_and(math.shr(v, 16), 255))
-    + "." + int_dec(math.bit_and(math.shr(v, 8), 255)) + "." + int_dec(math.bit_and(v, 255))
+export format_int: Value ~> String := (v) ~> do {
+  s1 := math.shr(v, 24)
+  s2 := math.shr(v, 16)
+  s3 := math.shr(v, 8)
+  b1 := math.bit_and(s2, 255)
+  b2 := math.bit_and(s3, 255)
+  b3 := math.bit_and(v, 255)
+  int_dec(s1) + "." + int_dec(b1) + "." + int_dec(b2) + "." + int_dec(b3)
 }
 
-is_unspecified_int := (v) ~> v == 0
-is_loopback_int := (v) ~> math.shr(v, 24) == 127
-is_multicast_int := (v) ~> math.shr(v, 28) == 14
-is_link_local_int := (v) ~> math.shr(v, 16) == 43518
-is_private_int := (v) ~> do {
+is_unspecified_int: Value ~> Value := (v) ~> v == 0
+is_loopback_int: Value ~> Value := (v) ~> math.shr(v, 24) == 127
+is_multicast_int: Value ~> Value := (v) ~> math.shr(v, 28) == 14
+is_link_local_int: Value ~> Value := (v) ~> math.shr(v, 16) == 43518
+is_private_int: Value ~> Value := (v) ~> do {
   math.shr(v, 24) == 10 || math.shr(v, 20) == 2753 || math.shr(v, 16) == 49320
 }
 
 --- normalize an ip value (int, dotted string, or parsed record) to u32.
-export int_of := (v) ~> do {
-  if typeof.is(v, typeof.num()) { v } else {
-    if typeof.is(v, typeof.str()) { parse_int(v) } else { parse_int(v.address) }
+int_of_num: Value ~> Value := (v) ~> v
+int_of_str: Value ~> Value := (s) ~> parse_int(s)
+int_of_obj: Value ~> Value := (v) ~> parse_int(lookup(obj.entries(v), "address"))
+
+export int_of: Value ~> Value := (v) ~> do {
+  t := typeof.type_of(v)
+  if t == "number" || t == "num" { int_of_num(v) } else {
+    if t == "str" || t == "string" { int_of_str(v) } else { int_of_obj(v) }
   }
 }
 
-export parse := (s) ~> do {
+export parse: Value ~> Value := (s) ~> do {
   v := parse_int(s)
   { version: 4, address: s,
     is_loopback: is_loopback_int(v), is_multicast: is_multicast_int(v),
     is_private: is_private_int(v), is_link_local: is_link_local_int(v),
     is_unspecified: is_unspecified_int(v) }
 }
-export format := (v) ~> do {
-  if typeof.is(v, typeof.str()) { v } else {
-    if typeof.is(v, typeof.num()) { format_int(v) } else { v.address }
+format_obj: Value ~> Value := (v) ~> lookup(obj.entries(v), "address")
+format_num: Value ~> Value := (v) ~> format_int(v)
+
+export format: Value ~> String := (v) ~> do {
+  t := typeof.type_of(v)
+  if t == "str" || t == "string" { v } else {
+    if t == "object" || t == "obj" { format_obj(v) } else { format_num(v) }
   }
 }
-export is_unspecified := (v) ~> is_unspecified_int(int_of(v))
-export is_loopback := (v) ~> is_loopback_int(int_of(v))
-export is_multicast := (v) ~> is_multicast_int(int_of(v))
-export is_link_local := (v) ~> is_link_local_int(int_of(v))
-export is_private := (v) ~> is_private_int(int_of(v))
+export is_unspecified: Value ~> Bool := (v) ~> is_unspecified_int(int_of(v))
+export is_loopback: Value ~> Bool := (v) ~> is_loopback_int(int_of(v))
+export is_multicast: Value ~> Bool := (v) ~> is_multicast_int(int_of(v))
+export is_link_local: Value ~> Bool := (v) ~> is_link_local_int(int_of(v))
+export is_private: Value ~> Bool := (v) ~> is_private_int(int_of(v))

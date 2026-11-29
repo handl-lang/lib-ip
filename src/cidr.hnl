@@ -4,39 +4,60 @@ from "./internal/num.hnl" import int_dec
 from "./ipv4.hnl" import parse_int
 from "./ipv4.hnl" import format_int
 from "./ipv4.hnl" import int_of
+from "obj" import * as obj
 
 --- normalize a cidr value (record or "a.b.c.d/n" string) to {addr, len}.
-raw_of := (v) ~> do {
-  if typeof.is(v, typeof.str()) { do {
-    parts := str.split(v, "/")
-    addr := 0
-    plen := -1
-    i := 0
-    for p in parts { do {
-      if i == 0 { do { addr := parse_int(p) } } else { do { plen := dec_int(p) } }
-      i := i + 1
-    } }
-    if i == 2 && plen >= 0 && plen <= 32 { do { { addr: addr, len: plen } } } else {
-      throw "ip.cidr.parse: invalid CIDR"
-    }
-  } } else { { addr: parse_int(v.address), len: v.prefix } }
+lookup: (Value * Value) ~> Value := (entries, k) ~> while { xs: entries, found: false, val: null } {
+  [xs, found, val] ~> match xs {
+    []: { out: if found { val } else { error.raise("lookup: missing field") } },
+    [e, ...t]: { state: { xs: t,
+                          found: if e[0] == k { true } else { found },
+                          val: if e[0] == k { e[1] } else { val } } }
+  }
 }
 
-export cidr_parse := (s) ~> do {
+raw_of_str: Value ~> Array := (s) ~> do {
+  parts := str.split(s, "/")
+  addr := 0
+  plen := -1
+  i := 0
+  for p in parts { do {
+    if i == 0 { do { addr := parse_int(p) } } else { do { plen := dec_int(p) } }
+    i := i + 1
+  } }
+  if i == 2 && plen >= 0 && plen <= 32 { do { [addr, plen] } } else {
+    error.raise("ip.cidr.parse: invalid CIDR")
+  }
+}
+
+raw_of_rec: Value ~> Array := (v) ~> [parse_int(lookup(obj.entries(v), "address")), math.floor(lookup(obj.entries(v), "prefix"))]
+
+raw_of: Value ~> Array := (v) ~> do {
+  t := typeof.type_of(v)
+  if t == "str" || t == "string" { raw_of_str(v) } else { raw_of_rec(v) }
+}
+
+export cidr_parse: String ~> Value := (s) ~> do {
   r := raw_of(s)
-  { version: 4, address: format_int(r.addr), prefix: r.len }
+  { version: 4, address: format_int(r[0]), prefix: r[1] }
 }
-export cidr_format := (v) ~> format_int(raw_of(v).addr) + "/" + int_dec(raw_of(v).len)
-
-shift := (plen) ~> math.shl(1, 32 - plen)
-net_of := (r) ~> r.addr - (r.addr % shift(r.len))
-
-export contains := (v, addr) ~> do {
+export cidr_format: Value ~> String := (v) ~> do {
   r := raw_of(v)
-  math.shr(int_of(addr), 32 - r.len) == math.shr(r.addr, 32 - r.len)
+  format_int(r[0]) + "/" + int_dec(r[1])
 }
-export network := (v) ~> format_int(net_of(raw_of(v)))
-export broadcast := (v) ~> do {
+
+shift: Value ~> Value := (plen) ~> math.shl(1, 32 - plen)
+net_of: (Value * Value) ~> Value := (a, l) ~> a - (a % shift(l))
+
+export contains: (Value * Value) ~> Bool := (v, addr) ~> do {
   r := raw_of(v)
-  format_int(net_of(r) + shift(r.len) - 1)
+  match r { [a, l]: math.shr(int_of(addr), 32 - l) == math.shr(a, 32 - l) }
+}
+export network: Value ~> String := (v) ~> do {
+  r := raw_of(v)
+  match r { [a, l]: format_int(net_of(a, l)) }
+}
+export broadcast: Value ~> String := (v) ~> do {
+  r := raw_of(v)
+  match r { [a, l]: format_int(net_of(a, l) + shift(l) - 1) }
 }
